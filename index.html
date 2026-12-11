@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Noel</title>
+<meta name="claude:search" content="An animated ASCII Christmas tree drawn with text characters, with twinkling lights, a golden ring on the ground and falling snow. Tap the blurred screen to enter, then tap the gift box at the foot of the tree to reveal a short Vietnamese message. Dark, glowing, festive look.">
+<meta name="theme-color" content="#04060d">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&amp;subset=vietnamese&amp;display=swap">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #04060d; }
+  canvas { position: fixed; inset: 0; display: block; }
+  #hint { position: fixed; left: 0; right: 0; bottom: 18px; text-align: center; color: #c9b36a; font: 14px Consolas, "Courier New", monospace; opacity: .75; transition: opacity .4s; pointer-events: none; }
+  #msg { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 90vw; text-align: center; pointer-events: none;
+         font-family: "Dancing Script", "Segoe Script", "Brush Script MT", cursive; font-size: clamp(30px, 7vw, 68px); font-weight: 700;
+         color: #fff3c4; text-shadow: 0 0 18px rgba(255, 214, 90, .9), 0 0 4px rgba(0, 0, 0, .9), 0 2px 12px rgba(0, 0, 0, .9);
+         opacity: 0; transition: opacity .4s; }
+  #msg.show { opacity: 1; }
+  #snd { position: fixed; top: 14px; right: 14px; z-index: 20; padding: 8px 14px; border-radius: 999px; cursor: pointer;
+         font: 14px Consolas, "Courier New", monospace; color: #ffe9a0; background: rgba(4, 6, 13, .55); border: 1px solid rgba(255, 214, 90, .4); }
+  #snd:hover { background: rgba(255, 214, 90, .15); }
+  #intro { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; cursor: pointer;
+           background: rgba(4, 6, 13, .35); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+           transition: opacity .8s, backdrop-filter .8s, -webkit-backdrop-filter .8s; }
+  #intro.gone { opacity: 0; backdrop-filter: blur(0); -webkit-backdrop-filter: blur(0); pointer-events: none; }
+  #intro span { font-family: "Dancing Script", "Segoe Script", "Brush Script MT", cursive; font-size: clamp(28px, 6vw, 58px); font-weight: 700;
+                color: #fff3c4; text-shadow: 0 0 18px rgba(255, 214, 90, .9), 0 2px 12px rgba(0, 0, 0, .9); animation: breathe 2.2s ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="intro"><span>Nhấn vào để xem</span></div>
+<button id="snd" type="button">♪ nhạc: tắt</button>
+<audio id="bgm" src="nhac.mp3" loop preload="auto"></audio>
+<div id="hint">bấm vào hộp quà dưới gốc cây</div>
+<div id="msg"><span id="txt"></span></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var MESSAGE = "Noel rồi có ai nắm tay chưa..";
+  var RAMP = ".,:;-=+*#%@";
+  var TAU = Math.PI * 2;
+  var TILT = 0.36, SIN_T = Math.sin(TILT), COS_T = Math.cos(TILT);
+  var CAM = 10;
+
+  var cv = document.getElementById("c");
+  var cx = cv.getContext("2d");
+  var hint = document.getElementById("hint");
+  var msg = document.getElementById("msg");
+  var txt = document.getElementById("txt");
+
+  var W = 0, H = 0, DPR = 1, S = 100, CX = 0, CY = 0, FS = 10, bg = null;
+
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+  function resize() {
+    DPR = window.devicePixelRatio || 1;
+    W = window.innerWidth; H = window.innerHeight;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    cv.style.width = W + "px"; cv.style.height = H + "px";
+    cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    S = Math.min(W * 0.14, H * 0.17);
+    CX = W / 2; CY = H * 0.46;
+    FS = Math.max(8, Math.round(S * 0.085));
+    bg = cx.createRadialGradient(W / 2, H * 0.45, 10, W / 2, H * 0.45, Math.max(W, H) * 0.75);
+    bg.addColorStop(0, "#0b1224"); bg.addColorStop(1, "#02030a");
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // ---------- scene points (world: x right, y up, z toward camera, units arbitrary) ----------
+  // k: 0 foliage, 1 light, 2 gold ring, 3 star, 4 gift, 5 trunk
+  var pts = [];
+  function add(x, y, z, r, g, b, k, c) {
+    pts.push({ x: x, y: y, z: z, r: r, g: g, b: b, k: k, c: c || "", ph: Math.random() * TAU, sx: 0, sy: 0, dp: 0 });
+  }
+
+  var LIGHT_COLORS = [[255, 90, 130], [255, 214, 74], [90, 200, 255], [255, 255, 255], [255, 150, 60], [185, 140, 255], [120, 255, 160]];
+  var TREE_Y0 = 0.3, TREE_H = 3.3, TREE_R = 1.55;
+
+  function envelope(y) {
+    var t = clamp((y - TREE_Y0) / TREE_H, 0, 1);
+    return TREE_R * (1 - t) + 0.04;
+  }
+
+  // foliage: five stacked cones with scalloped skirts
+  (function buildFoliage() {
+    var i, n, a, h, th, r, y, tierR, tierY0, tierY1, shadeMul;
+    for (i = 0; i < 5; i++) {
+      tierY0 = TREE_Y0 + i * 0.62;
+      tierY1 = tierY0 + 1.1;
+      tierR = envelope(tierY0) * 1.02;
+      n = 1500 - i * 170;
+      for (a = 0; a < n; a++) {
+        h = Math.pow(Math.random(), 0.85);
+        th = Math.random() * TAU;
+        r = tierR * (1 - h) * rnd(0.82, 1.0);
+        r *= 1 + 0.09 * Math.sin(th * 9 + i);
+        y = tierY0 + h * (tierY1 - tierY0);
+        shadeMul = 0.55 + 0.45 * h;
+        add(Math.cos(th) * r, y, Math.sin(th) * r,
+            (50 + rnd(0, 95)) * shadeMul, (150 + rnd(0, 80)) * shadeMul, (40 + rnd(0, 40)) * shadeMul, 0);
+      }
+      // underside of the skirt, darker
+      for (a = 0; a < 160; a++) {
+        th = Math.random() * TAU;
+        r = tierR * Math.sqrt(Math.random());
+        add(Math.cos(th) * r, tierY0, Math.sin(th) * r, 20 + rnd(0, 20), 70 + rnd(0, 30), 25, 0);
+      }
+    }
+  })();
+
+  // trunk
+  (function buildTrunk() {
+    var a, th;
+    for (a = 0; a < 260; a++) {
+      th = Math.random() * TAU;
+      add(Math.cos(th) * 0.2, rnd(0, 0.45), Math.sin(th) * 0.2, 110 + rnd(0, 40), 70 + rnd(0, 25), 35, 5, Math.random() < 0.5 ? "|" : "#");
+    }
+  })();
+
+  // spiral garland of coloured lights
+  (function buildGarland() {
+    var s, t, y, r, th, col;
+    for (s = 0; s < 3; s++) {
+      for (t = 0; t < 1; t += 0.0016) {
+        y = TREE_Y0 + 0.1 + t * (TREE_H - 0.35);
+        r = envelope(y) * 1.06 + 0.02;
+        th = t * TAU * 7 + s * (TAU / 3);
+        col = LIGHT_COLORS[((t * 40 | 0) + s * 2) % LIGHT_COLORS.length];
+        add(Math.cos(th) * r, y, Math.sin(th) * r, col[0], col[1], col[2], 1);
+      }
+    }
+  })();
+
+  // baubles
+  (function buildBaubles() {
+    var i, y, th, r, col;
+    for (i = 0; i < 70; i++) {
+      y = rnd(TREE_Y0 + 0.1, TREE_Y0 + TREE_H - 0.5);
+      th = Math.random() * TAU;
+      r = envelope(y) * 1.07;
+      col = LIGHT_COLORS[i % LIGHT_COLORS.length];
+      var j;
+      for (j = 0; j < 6; j++) {
+        add(Math.cos(th) * r + rnd(-0.03, 0.03), y + rnd(-0.03, 0.03), Math.sin(th) * r + rnd(-0.03, 0.03), col[0], col[1], col[2], 1);
+      }
+    }
+  })();
+
+  // star on top
+  (function buildStar() {
+    var TOP = TREE_Y0 + TREE_H + 0.18, k, d;
+    for (k = 0; k < 40; k++) {
+      d = rnd(-0.32, 0.32);
+      add(d, TOP, 0, 255, 230, 120, 3);
+      add(0, TOP + d, 0, 255, 230, 120, 3);
+      add(0, TOP, d, 255, 230, 120, 3);
+      add(d * 0.55, TOP + d * 0.55, 0, 255, 240, 170, 3);
+      add(d * 0.55, TOP - d * 0.55, 0, 255, 240, 170, 3);
+    }
+    for (k = 0; k < 25; k++) add(rnd(-0.08, 0.08), TOP + rnd(-0.08, 0.08), rnd(-0.08, 0.08), 255, 255, 230, 3);
+  })();
+
+  // golden rune ring on the ground
+  (function buildRing() {
+    var radii = [3.15, 3.0, 2.45, 1.95];
+    var ci, a, th, n, k, side, p, q, u, i, ch = ["-", "=", ".", ":", "+"];
+    for (ci = 0; ci < radii.length; ci++) {
+      n = Math.round(radii[ci] * 190);
+      for (a = 0; a < n; a++) {
+        th = (a / n) * TAU;
+        add(Math.cos(th) * radii[ci], 0, Math.sin(th) * radii[ci], 215, 180, 70, 2, ch[(a + ci) % ch.length]);
+      }
+    }
+    // radial ticks between the two outer bands and the inner band
+    for (k = 0; k < 36; k++) {
+      th = (k / 36) * TAU;
+      for (u = 0; u < 9; u++) {
+        var rr = 2.5 + u * 0.055;
+        add(Math.cos(th) * rr, 0, Math.sin(th) * rr, 225, 190, 80, 2, "|");
+      }
+      if (k % 3 === 0) {
+        for (u = 0; u < 7; u++) {
+          var r2 = 2.62 + u * 0.05;
+          add(Math.cos(th + 0.045) * r2, 0, Math.sin(th + 0.045) * r2, 235, 205, 100, 2, "#");
+        }
+      }
+    }
+    // hexagram inside the ring
+    for (side = 0; side < 6; side++) {
+      p = side * TAU / 6; q = ((side + 2) % 6) * TAU / 6;
+      for (i = 0; i < 70; i++) {
+        u = i / 70;
+        add(Math.cos(p) * 1.9 * (1 - u) + Math.cos(q) * 1.9 * u, 0, Math.sin(p) * 1.9 * (1 - u) + Math.sin(q) * 1.9 * u, 205, 170, 65, 2, ".");
+      }
+    }
+  })();
+
+  // gift box
+  var GX = 1.05, GZ = 1.35, GH = 0.3;
+  (function buildGift() {
+    var i, face, u, v, x, y, z, ribbon, gold;
+    for (i = 0; i < 900; i++) {
+      face = (Math.random() * 5) | 0;
+      u = rnd(-GH, GH); v = rnd(-GH, GH);
+      if (face === 0) { x = u; y = 0; z = v; }
+      else if (face === 1) { x = u; y = GH * 2; z = v; }
+      else if (face === 2) { x = u; y = v + GH; z = GH; }
+      else if (face === 3) { x = u; y = v + GH; z = -GH; }
+      else { x = GH * (Math.random() < 0.5 ? 1 : -1); y = v + GH; z = u; }
+      ribbon = Math.abs(x) < 0.06 || Math.abs(z) < 0.06;
+      add(GX + x, y, GZ + z, ribbon ? 255 : 220, ribbon ? 215 : 40, ribbon ? 80 : 55, 4, ribbon ? "#" : "%");
+    }
+    for (i = 0; i < 120; i++) {
+      var th = Math.random() * TAU, lr = rnd(0.05, 0.2);
+      gold = Math.sin(th * 2) * lr;
+      add(GX + Math.cos(th) * lr * 1.2, GH * 2 + 0.06 + Math.abs(Math.sin(th * 2)) * 0.14, GZ + gold, 255, 220, 90, 4, "@");
+    }
+  })();
+
+  // ---------- background: stars and falling snow (screen space) ----------
+  var stars = [], snow = [], i0;
+  for (i0 = 0; i0 < 260; i0++) stars.push({ x: Math.random(), y: Math.random(), p: Math.random() * TAU, c: Math.random() < 0.3 ? "+" : "." });
+  for (i0 = 0; i0 < 110; i0++) snow.push({ x: Math.random(), y: Math.random(), v: rnd(0.02, 0.07), s: rnd(0.6, 1.4), ph: Math.random() * TAU, c: Math.random() < 0.5 ? "*" : "." });
+
+  // ---------- projection ----------
+  var cA = 1, sA = 0, px = 0, py = 0, pd = 0, pf = 1;
+  function project(x, y, z) {
+    var xr = x * cA + z * sA;
+    var zr = -x * sA + z * cA;
+    var up = y * COS_T - zr * SIN_T;
+    pd = y * SIN_T + zr * COS_T;
+    pf = CAM / (CAM - pd);
+    px = CX + xr * pf * S;
+    py = CY - (up - 1.55) * pf * S;
+  }
+
+  // ---------- gift interaction ----------
+  var giftX = 0, giftY = 0, giftR = 40;
+  var opened = false, typed = 0, typeTimer = 0;
+  var sparks = [];
+
+  function nearGift(ev) {
+    var dx = ev.clientX - giftX, dy = ev.clientY - giftY;
+    return dx * dx + dy * dy <= giftR * giftR;
+  }
+
+  function burst() {
+    var i, a, sp;
+    for (i = 0; i < 70; i++) {
+      a = Math.random() * TAU; sp = rnd(1, 5);
+      sparks.push({ x: giftX, y: giftY - 10, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 2.5, l: rnd(40, 90), c: ["*", "+", ".", "o"][i % 4],
+                    col: LIGHT_COLORS[i % LIGHT_COLORS.length] });
+    }
+  }
+
+  function startTyping() {
+    clearInterval(typeTimer);
+    typed = 0; txt.textContent = "";
+    typeTimer = setInterval(function () {
+      typed++;
+      txt.textContent = MESSAGE.slice(0, typed);
+      if (typed >= MESSAGE.length) clearInterval(typeTimer);
+    }, 70);
+  }
+
+  function toggle() {
+    opened = !opened;
+    msg.classList.toggle("show", opened);
+    hint.style.opacity = opened ? 0 : 0.75;
+    if (opened) { burst(); startTyping(); } else { clearInterval(typeTimer); }
+  }
+
+  // ---------- music: Jingle Bells (public domain), synthesised, no audio file ----------
+  var NOTE = { C: 261.63, D: 293.66, E: 329.63, F: 349.23, G: 392.0 };
+  var SONG = [
+    ["E", 1], ["E", 1], ["E", 2], ["E", 1], ["E", 1], ["E", 2], ["E", 1], ["G", 1], ["C", 1.5], ["D", 0.5], ["E", 4],
+    ["F", 1], ["F", 1], ["F", 1.5], ["F", 0.5], ["F", 1], ["E", 1], ["E", 1], ["E", 0.5], ["E", 0.5],
+    ["E", 1], ["D", 1], ["D", 1], ["E", 1], ["D", 2], ["G", 2],
+    ["E", 1], ["E", 1], ["E", 2], ["E", 1], ["E", 1], ["E", 2], ["E", 1], ["G", 1], ["C", 1.5], ["D", 0.5], ["E", 4],
+    ["F", 1], ["F", 1], ["F", 1], ["F", 1], ["F", 1], ["E", 1], ["E", 1], ["E", 1],
+    ["G", 1], ["G", 1], ["F", 1], ["D", 1], ["C", 4]
+  ];
+  var BEAT = 0.4;
+  var ac = null, master = null, musicOn = false, loopTimer = 0;
+  var sndBtn = document.getElementById("snd");
+
+  function setupAudio() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    ac = new AC();
+    master = ac.createGain();
+    master.gain.value = 0.5;
+    var delay = ac.createDelay(1.0), fb = ac.createGain(), wet = ac.createGain();
+    delay.delayTime.value = 0.32; fb.gain.value = 0.32; wet.gain.value = 0.35;
+    master.connect(ac.destination);
+    master.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(ac.destination);
+    return true;
+  }
+
+  function tone(freq, when, dur) {
+    var o1 = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain();
+    o1.type = "triangle"; o1.frequency.value = freq;
+    o2.type = "sine"; o2.frequency.value = freq * 2;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(0.42, when + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + Math.max(dur * 1.6, 0.5));
+    o1.connect(g); o2.connect(g); g.connect(master);
+    o1.start(when); o2.start(when);
+    o1.stop(when + dur * 1.6 + 0.6); o2.stop(when + dur * 1.6 + 0.6);
+  }
+
+  function playSong() {
+    var when = ac.currentTime + 0.1, i, total = 0;
+    for (i = 0; i < SONG.length; i++) {
+      tone(NOTE[SONG[i][0]], when + total * BEAT, SONG[i][1] * BEAT);
+      total += SONG[i][1];
+    }
+    loopTimer = setTimeout(playSong, (total * BEAT + 1.2) * 1000);
+  }
+
+  // the mp3 beside the page is the main track; the synthesised Jingle Bells is the fallback if the file can't load
+  var bgm = document.getElementById("bgm");
+  var bgmOk = true;
+  bgm.volume = 0.8;
+  bgm.addEventListener("error", function () {
+    bgmOk = false;
+    if (musicOn) setSynth(true);
+  });
+
+  function setSynth(on) {
+    if (!ac && on && !setupAudio()) { sndBtn.textContent = "♪ không hỗ trợ"; musicOn = false; return; }
+    if (!ac) return;
+    if (on) {
+      ac.resume();
+      clearTimeout(loopTimer);
+      playSong();
+    } else {
+      clearTimeout(loopTimer);
+      ac.suspend();
+    }
+  }
+
+  function setMusic(on) {
+    musicOn = on;
+    sndBtn.textContent = on ? "♪ nhạc: bật" : "♪ nhạc: tắt";
+    if (bgmOk) {
+      if (on) {
+        var pr = bgm.play();
+        if (pr && pr.catch) pr.catch(function () { if (!bgmOk) setSynth(true); });
+      } else {
+        bgm.pause();
+      }
+      return;
+    }
+    setSynth(on);
+  }
+  sndBtn.addEventListener("click", function () { setMusic(!musicOn); });
+
+  var intro = document.getElementById("intro");
+  var musicStarted = false;
+  intro.addEventListener("click", function () {
+    intro.classList.add("gone");
+    if (!musicStarted) { musicStarted = true; setMusic(true); }
+  });
+
+  cv.addEventListener("pointerdown", function (ev) { if (nearGift(ev)) toggle(); });
+  cv.addEventListener("pointermove", function (ev) { cv.style.cursor = nearGift(ev) ? "pointer" : "default"; });
+
+  // ---------- render ----------
+  function rgb(r, g, b, m) {
+    return "rgb(" + ((r * m) | 0) + "," + ((g * m) | 0) + "," + ((b * m) | 0) + ")";
+  }
+
+  function frame(ms) {
+    var t = ms / 1000, i, p, m, ch, tw;
+    var A = 0.8 * Math.sin(t * 0.33);
+    cA = Math.cos(A); sA = Math.sin(A);
+
+    cx.globalAlpha = 1;
+    cx.fillStyle = bg;
+    cx.fillRect(0, 0, W, H);
+
+    cx.font = Math.max(8, FS - 2) + "px Consolas, 'Courier New', monospace";
+    cx.textAlign = "center"; cx.textBaseline = "middle";
+
+    for (i = 0; i < stars.length; i++) {
+      var st = stars[i];
+      cx.globalAlpha = 0.25 + 0.5 * (0.5 + 0.5 * Math.sin(t * 1.5 + st.p));
+      cx.fillStyle = "#cfd8ff";
+      cx.fillText(st.c, st.x * W, st.y * H);
+    }
+
+    cx.font = FS + "px Consolas, 'Courier New', monospace";
+
+    var order = new Array(pts.length);
+    for (i = 0; i < pts.length; i++) {
+      p = pts[i];
+      project(p.x, p.y, p.z);
+      p.sx = px; p.sy = py; p.dp = pd;
+      order[i] = p;
+    }
+    order.sort(function (a, b) { return a.dp - b.dp; });
+
+    for (i = 0; i < order.length; i++) {
+      p = order[i];
+      m = clamp(0.35 + ((p.dp + 3.5) / 7) * 0.75, 0.3, 1.1);
+      cx.globalAlpha = 0.92;
+      switch (p.k) {
+        case 0:
+          ch = RAMP.charAt(clamp((m * 0.9 * RAMP.length) | 0, 0, RAMP.length - 1));
+          cx.fillStyle = rgb(p.r, p.g, p.b, m);
+          break;
+        case 1:
+          tw = 0.55 + 0.45 * Math.sin(t * 3.2 + p.ph);
+          ch = tw > 0.85 ? "@" : (tw > 0.5 ? "o" : ".");
+          cx.fillStyle = rgb(p.r, p.g, p.b, 0.5 + tw * 0.7);
+          cx.globalAlpha = 0.55 + 0.45 * tw;
+          break;
+        case 2:
+          ch = p.c;
+          cx.fillStyle = rgb(p.r, p.g, p.b, 0.55 + 0.35 * m);
+          break;
+        case 3:
+          tw = 0.7 + 0.3 * Math.sin(t * 4 + p.ph);
+          ch = tw > 0.85 ? "*" : "+";
+          cx.fillStyle = rgb(p.r, p.g, p.b, tw);
+          break;
+        case 4:
+          tw = 0.85 + (opened ? 0 : 0.2 * Math.sin(t * 3));
+          ch = p.c;
+          cx.fillStyle = rgb(p.r, p.g, p.b, m * tw);
+          break;
+        default:
+          ch = p.c;
+          cx.fillStyle = rgb(p.r, p.g, p.b, m);
+      }
+      cx.fillText(ch, p.sx, p.sy);
+    }
+
+    // gift hit area follows the projected box
+    project(GX, GH, GZ);
+    giftX = px; giftY = py; giftR = GH * 2.2 * pf * S + 12;
+
+    cx.globalAlpha = 1;
+    if (!opened) {
+      var k, ang;
+      for (k = 0; k < 8; k++) {
+        ang = t * 1.2 + k * TAU / 8;
+        cx.globalAlpha = 0.4 + 0.5 * Math.sin(t * 3 + k);
+        cx.fillStyle = "#ffe08a";
+        cx.fillText(k % 2 ? "+" : "*", giftX + Math.cos(ang) * giftR * 0.95, giftY + Math.sin(ang) * giftR * 0.6 - 4);
+      }
+    }
+
+    // snow
+    for (i = 0; i < snow.length; i++) {
+      var sn = snow[i];
+      sn.y += sn.v * 0.016;
+      if (sn.y > 1.02) { sn.y = -0.02; sn.x = Math.random(); }
+      cx.globalAlpha = 0.7;
+      cx.fillStyle = "#ffffff";
+      cx.fillText(sn.c, (sn.x + Math.sin(t * 0.7 + sn.ph) * 0.012) * W, sn.y * H);
+    }
+
+    // sparks from the gift
+    for (i = sparks.length - 1; i >= 0; i--) {
+      var sp = sparks[i];
+      sp.x += sp.vx; sp.y += sp.vy; sp.vy += 0.09; sp.l--;
+      if (sp.l <= 0) { sparks.splice(i, 1); continue; }
+      cx.globalAlpha = clamp(sp.l / 40, 0, 1);
+      cx.fillStyle = rgb(sp.col[0], sp.col[1], sp.col[2], 1);
+      cx.fillText(sp.c, sp.x, sp.y);
+    }
+
+    cx.globalAlpha = 1;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
