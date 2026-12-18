@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vũ trụ</title>
+<meta name="claude:search" content="An animated 3D ASCII universe drawn with text characters: a glowing ringed planet, twinkling stars orbiting around it, asteroids flying past with trails and shooting stars. Drag to rotate, scroll or pinch to zoom, tap the planet to reveal a short Vietnamese message. Dark, glowing look.">
+<meta name="theme-color" content="#02030a">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&amp;subset=vietnamese&amp;display=swap">
+<style>
+  * { -webkit-tap-highlight-color: transparent; }
+  button { outline: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
+  canvas { position: fixed; inset: 0; display: block; touch-action: none; }
+  #hint { position: fixed; left: 0; right: 0; bottom: 18px; text-align: center; color: #9fb8ff; font: 14px Consolas, "Courier New", monospace; opacity: .75; transition: opacity .4s; pointer-events: none; padding: 0 12px; }
+  #msg { position: fixed; left: 50%; top: 7vh; transform: translateX(-50%); width: min(520px, 88vw); height: 27vh; overflow: hidden; pointer-events: none; z-index: 5;
+         -webkit-mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); }
+  #lyr { position: absolute; left: 0; right: 0; top: 0; transition: transform .55s cubic-bezier(.3, .7, .2, 1); will-change: transform; }
+  #lyr .w { --p: 1; -webkit-text-fill-color: transparent; color: transparent; -webkit-background-clip: text; background-clip: text;
+            background-image: linear-gradient(90deg, #fff calc(var(--p) * 124% - 12%), rgba(255, 255, 255, .38) calc(var(--p) * 124%)); transition: -webkit-text-stroke-width .25s; -webkit-text-stroke: 0 #fff; }
+  #lyr .w.cur { -webkit-text-stroke-width: .5px; }
+  #lyr .ln { font: 600 clamp(19px, 5vw, 30px)/1.22 "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; text-align: left; padding: 7px 0;
+             transform-origin: left center; transition: opacity .6s ease, filter .6s ease, transform .6s cubic-bezier(.3, .7, .2, 1); }
+  #snd { position: fixed; top: 14px; right: 14px; z-index: 20; padding: 8px 14px; border-radius: 999px; cursor: pointer;
+         font: 14px Consolas, "Courier New", monospace; color: #cfe0ff; background: rgba(2, 3, 10, .55); border: 1px solid rgba(130, 170, 255, .45); }
+  #snd:hover { background: rgba(130, 170, 255, .15); }
+  #player { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); width: min(540px, 90vw); height: 58px; z-index: 20; display: flex; align-items: center; gap: 12px; box-sizing: border-box; padding: 0 18px 0 10px;
+            border-radius: 999px; background: rgba(16, 22, 50, .78); border: 1px solid rgba(160, 190, 255, .35); box-shadow: 0 6px 28px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .05); }
+  #pp { flex: none; width: 38px; height: 38px; border-radius: 50%; border: none; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center;
+        background: linear-gradient(135deg, #7fd4ff, #b48cff); box-shadow: 0 0 16px rgba(140, 170, 255, .65); transition: transform .15s; }
+  #pp:active { transform: scale(.92); }
+  #pp svg { width: 16px; height: 16px; fill: #070a1a; }
+  #pp .ic-pause { display: none; }
+  #pp.on .ic-play { display: none; }
+  #pp.on .ic-pause { display: block; }
+  #wave { flex: 1; min-width: 0; height: 28px; cursor: pointer; touch-action: none; display: flex; align-items: center; }
+  #track { position: relative; width: 100%; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .28); transition: height .12s; }
+  #wave:hover #track, #wave.drag #track { height: 6px; }
+  #fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 2px; background: linear-gradient(90deg, #7fd4ff, #b48cff); }
+  #buf { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 2px; background: rgba(255, 255, 255, .35); }
+  #knob { position: absolute; top: 50%; left: 0; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #b48cff; box-shadow: 0 0 10px rgba(160, 190, 255, .9); transform: scale(0); transition: transform .12s; }
+  #wave:hover #knob, #wave.drag #knob { transform: scale(1); }
+  #tm { flex: none; color: #b9c8ff; font: 12px Consolas, "Courier New", monospace; min-width: 74px; text-align: right; opacity: .85; }
+  #intro { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; cursor: pointer;
+           background: rgba(2, 3, 10, .35); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+           transition: opacity 1.2s ease .15s; }
+  #player, #msg, #hint { opacity: 0; transition: opacity 1s ease .9s; }
+  body.in #player, body.in #msg { opacity: 1; }
+  body.in #hint { opacity: .75; }
+  #intro.gone #card { animation: none; transform: scale(1.1) translateY(-12px); opacity: 0; }
+  #card { transition: transform .7s cubic-bezier(.4, 0, .2, 1), opacity .6s ease; }
+  #intro.gone { opacity: 0; backdrop-filter: blur(0); -webkit-backdrop-filter: blur(0); pointer-events: none; }
+  #card { width: min(380px, 88vw); border-radius: 30px; overflow: hidden; background: #2f0066; border: 1px solid rgba(180, 150, 255, .35);
+          box-shadow: 0 18px 60px rgba(0, 0, 0, .6), 0 0 40px rgba(130, 90, 255, .3); position: relative; animation: floaty 4s ease-in-out infinite; }
+  #cimg { display: block; width: 100%; height: auto; }
+  #cfb { padding: 46px 22px 20px; background: linear-gradient(160deg, #3a1480, #1b0a44); }
+  #cfb b { display: block; font: 700 28px/1.2 "Segoe UI", system-ui, Arial, sans-serif; color: #fff; }
+  #cfb span { display: block; margin-top: 6px; font: 15px "Segoe UI", system-ui, Arial, sans-serif; color: #c9b8ff; }
+  #cbtn { margin: 6px 18px 18px; text-align: center; padding: 13px 0; border-radius: 999px; font: 700 16px "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; color: #0a0a20;
+          background: linear-gradient(135deg, #7fd4ff, #b48cff); box-shadow: 0 0 20px rgba(140, 170, 255, .55); animation: breathe 2.2s ease-in-out infinite; }
+  @keyframes floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+  #intro span { font-family: "Dancing Script", "Segoe Script", "Brush Script MT", cursive; font-size: clamp(28px, 6vw, 58px); font-weight: 700;
+                color: #e8f0ff; text-shadow: 0 0 18px rgba(130, 170, 255, .95), 0 2px 12px rgba(0, 0, 0, .9); animation: breathe 2.2s ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="intro">
+  <div id="card">
+    <img id="cimg" src="card.jpg" alt="" onerror="this.style.display='none';document.getElementById('cfb').style.display='block'">
+    <div id="cfb" style="display:none"><b>Vũ trụ</b><span>nhấn vào để bước vào</span></div>
+    <div id="cbtn">Nhấn vào để xem</div>
+  </div>
+</div>
+<audio id="bgm" src="nhac.mp3" loop preload="auto"></audio>
+<div id="player"><button id="pp" type="button" aria-label="phát / dừng"><svg class="ic-play" viewBox="0 0 16 16"><path d="M4 2.2v11.6L13.5 8z"/></svg><svg class="ic-pause" viewBox="0 0 16 16"><rect x="3" y="2" width="3.6" height="12" rx="1"/><rect x="9.4" y="2" width="3.6" height="12" rx="1"/></svg></button><div id="wave"><div id="track"><div id="buf"></div><div id="fill"></div><div id="knob"></div></div></div><span id="tm">0:00</span></div>
+<div id="hint">kéo để xoay · cuộn / chụm để phóng to</div>
+<div id="msg"><div id="lyr"></div></div>
+
+<script>
+(function () {
+  "use strict";
+
+    var RAMP = ".,:;-=+*#%@";
+  var TAU = Math.PI * 2;
+  var CAM = 10;
+  var R_PLANET = 1.5;
+  var LIGHT = (function () { var x = -0.55, y = 0.35, z = 0.75, l = Math.sqrt(x * x + y * y + z * z); return [x / l, y / l, z / l]; })();
+  var VL = (function () { var x = -0.5, y = 0.5, z = 0.7, l = Math.sqrt(x * x + y * y + z * z); return [x / l, y / l, z / l]; })();
+  var FONT = "Consolas, 'Courier New', monospace";
+
+  var cv = document.getElementById("c");
+  var cx = cv.getContext("2d");
+  var hint = document.getElementById("hint");
+  var msg = document.getElementById("msg");
+  var txt = document.getElementById("txt");
+
+  var nebDirty = true, nebCv = null, haloCv = null;
+  var W = 0, H = 0, DPR = 1, S = 100, CX = 0, CY = 0, FS = 10;
+
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function mix(a, b, t) { return a + (b - a) * t; }
+
+  function resize() {
+    DPR = Math.min(1.5, window.devicePixelRatio || 1);
+    nebDirty = true; layerDirty = true;
+    W = window.innerWidth; H = window.innerHeight;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    cv.style.width = W + "px"; cv.style.height = H + "px";
+    cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    S = Math.min(W * 0.13, H * 0.15);
+    CX = W / 2; CY = H * 0.5;
+    FS = Math.max(8, Math.round(S * 0.085));
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // ---------- camera ----------
+  var yaw = 0.4, pitch = 0.32, vyaw = 0, zoom = 1, zin = 0.62, entering = false, introAt = -1;
+  var cA = 1, sA = 0, cP = 1, sP = 0;
+  var px = 0, py = 0, pd = 0, pf = 1;
+
+  function project(x, y, z) {
+    var xr = x * cA + z * sA;
+    var zr = -x * sA + z * cA;
+    var up = y * cP - zr * sP;
+    pd = y * sP + zr * cP;
+    pf = CAM / (CAM - pd);
+    px = CX + xr * pf * S * zoom * zin;
+    py = CY - up * pf * S * zoom * zin;
+  }
+
+  // ---------- draw list (pooled) ----------
+  var pool = [], pn = 0, ord = [];
+  function put(x, y, dp, ch, col, a, f) {
+    var o = pool[pn];
+    if (!o) { o = {}; pool[pn] = o; }
+    pn++;
+    o.x = x; o.y = y; o.dp = dp; o.ch = ch; o.col = col; o.a = a; o.f = f;
+  }
+  var RGBC = [];
+  function rgb(r, g, b, m) {
+    var R = clamp((r * m) | 0, 0, 255) >> 3, G = clamp((g * m) | 0, 0, 255) >> 3, B = clamp((b * m) | 0, 0, 255) >> 3, k = (R << 10) | (G << 5) | B, c = RGBC[k];
+    if (c === undefined) c = RGBC[k] = "rgb(" + ((R << 3) | 4) + "," + ((G << 3) | 4) + "," + ((B << 3) | 4) + ")";
+    return c;
+  }
+  // planet points are drawn straight from these arrays, unsorted (one hemisphere never overlaps itself)
+  var pX = [], pY = [], pC = [], pCh = [], pn2 = 0;
+
+  // ---------- planet ----------
+  var planet = [];
+  (function buildPlanet() {
+    var N = 6500, i, y, rad, th, lat, lon, band, cont, r, g, b, t, golden = Math.PI * (3 - Math.sqrt(5));
+    for (i = 0; i < N; i++) {
+      y = 1 - 2 * (i + 0.5) / N;
+      rad = Math.sqrt(1 - y * y);
+      th = i * golden;
+      lat = Math.asin(y); lon = th;
+      band = Math.sin(lat * 9 + Math.sin(lon * 2 + lat * 3) * 0.9) * 0.5 + 0.5;
+      cont = Math.sin(lon * 3 + lat * 2) * Math.sin(lon * 1.7 - lat * 4 + 1.3) + 0.25 * Math.sin(lon * 9 + lat * 7);
+      if (Math.abs(lat) > 1.22) {
+        t = clamp((Math.abs(lat) - 1.22) / 0.2, 0, 1);
+        r = mix(120, 235, t); g = mix(150, 245, t); b = mix(230, 255, t);
+      } else if (cont > 0.35) {
+        r = mix(215, 245, band); g = mix(130, 190, band); b = mix(80, 115, band);
+      } else {
+        r = mix(25, 80, band); g = mix(70, 130, band); b = mix(180, 235, band);
+      }
+      planet.push({ x: Math.cos(th) * rad, y: y, z: Math.sin(th) * rad, r: r, g: g, b: b });
+    }
+  })();
+
+  // ---------- ring (orbiting dust) ----------
+  var RING_TILT = 0.6, rTs = Math.sin(RING_TILT), rTc = Math.cos(RING_TILT);
+  var ring = [];
+  (function buildRing() {
+    var i, r, band, t;
+    for (i = 0; i < 5600; i++) {
+      band = Math.random();
+      r = band < 0.5 ? rnd(1.8, 2.75) : (band < 0.56 ? rnd(2.78, 2.9) : rnd(2.95, 3.65));
+      t = (r - 1.8) / 1.85;
+      ring.push({ r: r, a: Math.random() * TAU, w: 0.55 / Math.pow(r, 1.5) * 3, h: rnd(-0.09, 0.09),
+                  cr: mix(205, 245, t), cg: mix(220, 205, t), cb: mix(255, 140, t), ph: Math.random() * TAU,
+                  c: Math.random() < 0.12 ? "+" : (Math.random() < 0.5 ? "." : ":") });
+    }
+  })();
+
+  // ---------- twinkling stars orbiting the planet ----------
+  var STAR_COLORS = [[255, 255, 255], [255, 226, 130], [140, 210, 255], [255, 160, 200], [190, 160, 255], [150, 255, 200]];
+  var orbiters = [];
+  (function buildOrbiters() {
+    var i, r, dir;
+    for (i = 0; i < 70; i++) {
+      r = rnd(2.0, 5.8);
+      dir = Math.random() < 0.8 ? 1 : -1;
+      orbiters.push({ r: r, inc: rnd(-1.1, 1.1), node: rnd(0, TAU), ph: rnd(0, TAU), w: dir * 1.6 / Math.pow(r, 1.15),
+                      col: STAR_COLORS[i % STAR_COLORS.length], tw: rnd(0, TAU), big: Math.random() < 0.3 });
+    }
+  })();
+  var sx3 = 0, sy3 = 0, sz3 = 0;
+  function orbitPos(o, phase) {
+    var x0 = Math.cos(phase) * o.r, z0 = Math.sin(phase) * o.r;
+    var y1 = z0 * Math.sin(o.inc), z1 = z0 * Math.cos(o.inc);
+    var cn = Math.cos(o.node), sn = Math.sin(o.node);
+    sx3 = x0 * cn + z1 * sn; sy3 = y1; sz3 = -x0 * sn + z1 * cn;
+  }
+
+  // ---------- asteroids ----------
+  var asts = [], nextSpawn = 0;
+  function norm(v) { var l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }
+  function randUnit() { return norm([rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)]); }
+
+  function spawnAsteroid(advance) {
+    var s, start, target, dir, tries = 0, along, cl, k, pts = [], size, u, n, sc;
+    do {
+      s = randUnit();
+      start = [s[0] * rnd(13, 16), s[1] * rnd(13, 16) * 0.6, s[2] * rnd(13, 16)];
+      target = [rnd(-3, 3), rnd(-4.5, 4.5), rnd(-3, 3)];
+      dir = norm([target[0] - start[0], target[1] - start[1], target[2] - start[2]]);
+      along = start[0] * dir[0] + start[1] * dir[1] + start[2] * dir[2];
+      cl = [start[0] - dir[0] * along, start[1] - dir[1] * along, start[2] - dir[2] * along];
+      tries++;
+    } while (Math.sqrt(cl[0] * cl[0] + cl[1] * cl[1] + cl[2] * cl[2]) < 2.3 && tries < 12);
+    size = rnd(0.2, 0.5);
+    sc = [1, rnd(0.6, 1), rnd(0.6, 1)];
+    for (k = 0; k < 46; k++) {
+      u = randUnit();
+      n = 1 + rnd(-0.3, 0.3);
+      pts.push({ nx: u[0], ny: u[1], nz: u[2], x: u[0] * n * size * sc[0], y: u[1] * n * size * sc[1], z: u[2] * n * size * sc[2] });
+    }
+    var adv = advance ? rnd(0, 24) : 0;
+    asts.push({ x: start[0] + dir[0] * adv, y: start[1] + dir[1] * adv, z: start[2] + dir[2] * adv,
+                dx: dir[0], dy: dir[1], dz: dir[2], v: rnd(2.2, 5.5), spin: rnd(-2.2, 2.2), ang: rnd(0, TAU),
+                tilt: rnd(0, TAU), pts: pts, tint: rnd(0.8, 1.15), hot: Math.random() < 0.3 });
+  }
+  var i0;
+  for (i0 = 0; i0 < 9; i0++) spawnAsteroid(true);
+
+  // ---------- spaceships ----------
+  // local model: nose points along +x, wings along z, fin along +y. k: 0 hull, 1 wing/fin, 2 cockpit, 3 engine, 4 nav light
+  var shipPts = [];
+  (function buildShip() {
+    var i, x, t, r, th, s, zz, xl, y;
+    for (i = 0; i < 110; i++) {
+      x = rnd(-0.6, 0.8); t = (x + 0.6) / 1.4;
+      r = 0.11 * (1 - Math.pow(t, 3)) + 0.015; th = rnd(0, TAU);
+      shipPts.push({ x: x, y: Math.sin(th) * r * 0.8, z: Math.cos(th) * r, k: 0, t: t });
+    }
+    for (i = 0; i < 120; i++) {
+      s = Math.random() < 0.5 ? 1 : -1; zz = rnd(0.08, 0.6);
+      xl = 0.25 - zz * 0.7; x = rnd(-0.4, xl);
+      shipPts.push({ x: x, y: -0.01, z: s * zz, k: 1, t: (x + 0.6) / 1.4 });
+    }
+    for (i = 0; i < 30; i++) {
+      y = rnd(0.05, 0.3);
+      shipPts.push({ x: rnd(-0.58, -0.3 - (y - 0.05) * 0.4), y: y, z: 0, k: 1, t: 0.2 });
+    }
+    for (i = 0; i < 24; i++) shipPts.push({ x: 0.38 + rnd(-0.1, 0.1), y: 0.07 + rnd(-0.03, 0.03), z: rnd(-0.04, 0.04), k: 2, t: 1 });
+    for (i = 0; i < 12; i++) shipPts.push({ x: -0.62, y: rnd(-0.03, 0.03), z: (i % 2 ? 0.07 : -0.07) + rnd(-0.02, 0.02), k: 3, t: 0 });
+    shipPts.push({ x: -0.17, y: -0.01, z: 0.6, k: 4, t: 0, side: 1 });
+    shipPts.push({ x: -0.17, y: -0.01, z: -0.6, k: 4, t: 0, side: -1 });
+  })();
+
+  var ships = [], nextShip = 2;
+  function spawnShip(advance) {
+    var s, start, target, dir, tries = 0, along, cl, adv;
+    do {
+      s = randUnit();
+      start = [s[0] * rnd(12, 15), s[1] * rnd(12, 15) * 0.6, s[2] * rnd(12, 15)];
+      target = [rnd(-2.5, 2.5), rnd(-4, 4), rnd(-2.5, 2.5)];
+      dir = norm([target[0] - start[0], target[1] - start[1], target[2] - start[2]]);
+      along = start[0] * dir[0] + start[1] * dir[1] + start[2] * dir[2];
+      cl = [start[0] - dir[0] * along, start[1] - dir[1] * along, start[2] - dir[2] * along];
+      tries++;
+    } while (Math.sqrt(cl[0] * cl[0] + cl[1] * cl[1] + cl[2] * cl[2]) < 2.4 && tries < 12);
+    adv = advance ? rnd(5, 17) : 0;
+    ships.push({ x: start[0] + dir[0] * adv, y: start[1] + dir[1] * adv, z: start[2] + dir[2] * adv,
+                 dx: dir[0], dy: dir[1], dz: dir[2], v: rnd(2.2, 3.4), roll: rnd(0, TAU), rs: rnd(-0.5, 0.5), sc: rnd(0.5, 0.7), ph: rnd(0, TAU) });
+  }
+  spawnShip(true); spawnShip(true); spawnShip(true); spawnShip(true); spawnShip(true);
+
+  // ---------- background ----------
+  var bgStars = [];
+  for (i0 = 0; i0 < 320; i0++) bgStars.push({ x: Math.random(), y: Math.random(), p: Math.random() * TAU, c: Math.random() < 0.25 ? "+" : ".", l: (Math.random() * 3) | 0 });
+  var NEB = [[0.22, 0.28, 0.5, 90, 60, 200, 0.16], [0.8, 0.7, 0.55, 40, 150, 200, 0.12], [0.7, 0.2, 0.4, 210, 70, 160, 0.10]];
+  var meteor = null, nextMeteor = 3;
+
+  // ---------- message ----------
+  var sparks = [];
+  function burst() {
+    var i, a, sp;
+    for (i = 0; i < 80; i++) {
+      a = Math.random() * TAU; sp = rnd(1, 6);
+      sparks.push({ x: CX, y: CY, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, l: rnd(40, 90), c: ["*", "+", ".", "o"][i % 4], col: STAR_COLORS[i % STAR_COLORS.length] });
+    }
+  }
+  // ---------- lyrics (synced to the music, read from loi.lrc) ----------
+  var LYRIC_OFFSET = -0.35; // seconds; raise it if lyrics appear too early, lower (negative) if too late
+  var lyrics = [], lyricIdx = -2;
+  function parseLrc(text) {
+    var out = [], lines = text.split(/\r?\n/), i, m, re = /\[(\d+):(\d+(?:[.:]\d+)?)\]/g, stamps, body;
+    for (i = 0; i < lines.length; i++) {
+      stamps = []; re.lastIndex = 0;
+      while ((m = re.exec(lines[i])) !== null) stamps.push(parseInt(m[1], 10) * 60 + parseFloat(m[2].replace(":", ".")));
+      body = lines[i].replace(/\[[^\]]*\]/g, "").trim();
+      for (m = 0; m < stamps.length; m++) out.push({ t: stamps[m], s: body });
+    }
+    out.sort(function (a, b) { return a.t - b.t; });
+    return out;
+  }
+  var lyrEl = document.getElementById("lyr"), lnEls = [], lnWords = [], lnCum = [], activeLine = -1, activeWord = -2;
+  function buildLyrics() {
+    var i, j, d, sp, words, cum, tot;
+    lyrEl.innerHTML = ""; lnEls = []; lnWords = []; lnCum = [];
+    for (i = 0; i < lyrics.length; i++) {
+      d = document.createElement("div");
+      d.className = "ln";
+      words = (lyrics[i].s || "\u266a").split(/\s+/);
+      cum = []; tot = 0; lnWords[i] = [];
+      for (j = 0; j < words.length; j++) {
+        sp = document.createElement("span");
+        sp.className = "w"; sp.textContent = words[j];
+        d.appendChild(sp);
+        if (j < words.length - 1) d.appendChild(document.createTextNode(" "));
+        tot += words[j].length + 1; cum.push(tot);
+        lnWords[i].push(sp);
+      }
+      lnCum[i] = cum;
+      lyrEl.appendChild(d); lnEls.push(d);
+    }
+    lyricIdx = -2; activeLine = -1; activeWord = -2;
+  }
+  try {
+    fetch("loi.lrc").then(function (r) { return r.ok ? r.text() : ""; }).then(function (x) { lyrics = parseLrc(x); buildLyrics(); showLyric(0); }).catch(function () {});
+  } catch (e) {}
+  function clearWords(i) {
+    var j, w = lnWords[i];
+    if (!w) return;
+    for (j = 0; j < w.length; j++) { w[j].className = "w"; w[j].style.removeProperty("--p"); }
+  }
+  function showLyric(now) {
+    if (!lyrics.length || !lnEls.length) return;
+    var t = now - LYRIC_OFFSET, lo = 0, hi = lyrics.length - 1, mid, idx = -1, i, dd, el, ref;
+    while (lo <= hi) { mid = (lo + hi) >> 1; if (lyrics[mid].t <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1; }
+    if (idx !== lyricIdx) {
+      lyricIdx = idx;
+      for (i = 0; i < lnEls.length; i++) {
+        dd = Math.abs(i - idx); el = lnEls[i];
+        el.style.opacity = idx < 0 ? 0.4 : (dd === 0 ? 1 : (dd === 1 ? 0.5 : (dd === 2 ? 0.32 : (dd === 3 ? 0.18 : 0))));
+        el.style.filter = dd === 0 || idx < 0 ? "none" : "blur(" + Math.min(2, dd * 0.6).toFixed(1) + "px)";
+        el.style.transform = dd === 0 ? "scale(1)" : "scale(0.92)";
+      }
+      ref = lnEls[Math.max(0, idx)];
+      lyrEl.style.transform = "translateY(" + Math.round(msg.clientHeight / 2 - (ref.offsetTop + ref.offsetHeight / 2)) + "px)";
+      if (activeLine >= 0) clearWords(activeLine);
+      activeLine = idx; activeWord = -2;
+    }
+    if (idx < 0) return;
+    // word-by-word: spread the line's words across the time it is sung, in proportion to their length
+    var L = lyrics[idx], nextT = idx + 1 < lyrics.length ? lyrics[idx + 1].t : L.t + 3, cum = lnCum[idx], tot = cum[cum.length - 1];
+    var sing = Math.min(Math.max(0.4, nextT - L.t), 0.058 * tot + 0.2), p = (t - L.t) / sing, k = 0, j, w = lnWords[idx];
+    while (k < cum.length && cum[k] / tot <= p) k++;
+    if (k !== activeWord) {
+      activeWord = k;
+      for (j = 0; j < w.length; j++) {
+        w[j].className = j === k ? "w cur" : "w";
+        w[j].style.setProperty("--p", j < k ? "1" : "0");
+      }
+    }
+    if (k < w.length) {
+      var st = (k ? cum[k - 1] : 0) / tot, en = cum[k] / tot;
+      w[k].style.setProperty("--p", clamp((p - st) / (en - st), 0, 1).toFixed(3));
+    }
+  }
+  msg.classList.add("show");
+
+  // ---------- music ----------
+  var bgm = document.getElementById("bgm");
+  var musicOn = false, bgmOk = true;
+  bgm.volume = 0.8;
+  bgm.addEventListener("error", function () { bgmOk = false; musicOn = false; });
+  function setMusic(on) {
+    if (!bgmOk) return;
+    musicOn = on;
+    pp.classList.toggle("on", on);
+    if (on) { var pr = bgm.play(); if (pr && pr.catch) pr.catch(function () { musicOn = false; pp.classList.remove("on"); }); }
+    else bgm.pause();
+  }
+
+  // ---------- music player: waveform seek bar ----------
+  var pp = document.getElementById("pp"), wave = document.getElementById("wave"), tm = document.getElementById("tm"), fillEl = document.getElementById("fill"), knobEl = document.getElementById("knob"), bufEl = document.getElementById("buf");
+  var seeking = false;
+  function fmt(x) { x = Math.max(0, x | 0); return ((x / 60) | 0) + ":" + ("0" + (x % 60)).slice(-2); }
+  function seekFrom(ev) {
+    var r = wave.getBoundingClientRect(), f = clamp((ev.clientX - r.left) / r.width, 0, 1);
+    if (bgm.duration) bgm.currentTime = f * bgm.duration;
+  }
+  wave.addEventListener("pointerdown", function (ev) { seeking = true; wave.classList.add("drag"); wave.setPointerCapture(ev.pointerId); seekFrom(ev); });
+  wave.addEventListener("pointermove", function (ev) { if (seeking) seekFrom(ev); });
+  wave.addEventListener("pointerup", function () { seeking = false; wave.classList.remove("drag"); });
+  wave.addEventListener("pointercancel", function () { seeking = false; wave.classList.remove("drag"); });
+  pp.addEventListener("click", function () { musicStarted = true; setMusic(!musicOn); });
+  function drawWave() {
+    var dur = bgm.duration || 0, pr = dur ? curT / dur : 0, pct = (pr * 100).toFixed(2) + "%";
+    fillEl.style.width = pct; knobEl.style.left = pct;
+    if (dur && bgm.buffered.length) bufEl.style.width = (bgm.buffered.end(bgm.buffered.length - 1) / dur * 100).toFixed(2) + "%";
+    tm.textContent = fmt(curT) + " / " + fmt(dur);
+  }
+
+  var intro = document.getElementById("intro");
+  var musicStarted = false;
+  intro.addEventListener("click", function () {
+    intro.classList.add("gone");
+    document.body.classList.add("in");
+    entering = true;
+    if (!musicStarted) { musicStarted = true; setMusic(true); }
+  });
+
+  // ---------- input ----------
+  var ptrs = {}, nPtr = 0, dragging = false, moved = 0, pinchD = 0, lastMoveT = 0;
+  function planetHit(ev) {
+    var dx = ev.clientX - CX, dy = ev.clientY - CY, r = R_PLANET * S * zoom * zin * 1.05;
+    return dx * dx + dy * dy <= r * r;
+  }
+  cv.addEventListener("pointerdown", function (ev) {
+    cv.setPointerCapture(ev.pointerId);
+    ptrs[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+    nPtr++; dragging = true; moved = 0; vyaw = 0;
+    if (nPtr === 2) { var k = Object.keys(ptrs); pinchD = Math.hypot(ptrs[k[0]].x - ptrs[k[1]].x, ptrs[k[0]].y - ptrs[k[1]].y); }
+  });
+  cv.addEventListener("pointermove", function (ev) {
+    var p = ptrs[ev.pointerId];
+    if (!p) { cv.style.cursor = planetHit(ev) ? "pointer" : "grab"; return; }
+    var dx = ev.clientX - p.x, dy = ev.clientY - p.y;
+    p.x = ev.clientX; p.y = ev.clientY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (nPtr >= 2) {
+      var k = Object.keys(ptrs), d = Math.hypot(ptrs[k[0]].x - ptrs[k[1]].x, ptrs[k[0]].y - ptrs[k[1]].y);
+      if (pinchD > 0) zoom = clamp(zoom * d / pinchD, 0.5, 2.4);
+      pinchD = d;
+    } else {
+      yaw -= dx * 0.006;
+      pitch = clamp(pitch + dy * 0.004, -0.5, 1.3);
+      vyaw = clamp(-dx * 0.006 * 50, -3, 3);
+    }
+  });
+  function endPtr(ev) {
+    if (!ptrs[ev.pointerId]) return;
+    var wasTap = nPtr === 1 && moved < 8;
+    delete ptrs[ev.pointerId]; nPtr = Math.max(0, nPtr - 1);
+    if (nPtr < 2) pinchD = 0;
+    if (nPtr === 0) dragging = false;
+    if (wasTap && ev.type === "pointerup" && planetHit(ev)) burst();
+  }
+  cv.addEventListener("pointerup", endPtr);
+  cv.addEventListener("pointercancel", endPtr);
+  cv.addEventListener("wheel", function (ev) { ev.preventDefault(); zoom = clamp(zoom * Math.exp(-ev.deltaY * 0.001), 0.5, 2.4); }, { passive: false });
+
+  // ---------- cached layers: ring (behind planet), planet, ring (in front of planet) ----------
+  var lyBack = null, lyPlanet = null, lyFront = null, layerDirty = true, planetAt = -1, ringAt = -1, lastZoom = 1;
+  function makeLayer() {
+    var c = document.createElement("canvas");
+    c.width = Math.round(W * DPR); c.height = Math.round(H * DPR);
+    var g = c.getContext("2d");
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.textAlign = "center"; g.textBaseline = "middle";
+    return { c: c, g: g };
+  }
+  function renderStatic(t, doPlanet, doRing) {
+    if (layerDirty || !lyBack) { lyBack = makeLayer(); lyPlanet = makeLayer(); lyFront = makeLayer(); layerDirty = false; }
+    var B = lyBack.g, P = lyPlanet.g, F = lyFront.g, i, p, nx, ny, nz, nzr, nd, lam, lt, m, rim, nxr, nup, col, a2, rx, rz, wy, wz, tw;
+    var ang = t * 0.25, cs = Math.cos(ang), ss = Math.sin(ang), lastC = "", cb = "", cf = "";
+    if (doPlanet) { planetAt = t; P.clearRect(0, 0, W, H); P.font = (FS + 1) + "px " + FONT; P.globalAlpha = 0.98; }
+    if (doRing) { ringAt = t; B.clearRect(0, 0, W, H); F.clearRect(0, 0, W, H); }
+    for (i = 0; doPlanet && i < planet.length; i++) {
+      p = planet[i];
+      nx = p.x * cs + p.z * ss; ny = p.y; nz = -p.x * ss + p.z * cs;
+      nzr = -nx * sA + nz * cA;
+      nd = ny * sP + nzr * cP;
+      if (nd < -0.02) continue;
+      // light is fixed in view space (upper-left, toward the camera), so the lit side always faces the viewer
+      nxr = nx * cA + nz * sA; nup = ny * cP - nzr * sP;
+      lam = nxr * VL[0] + nup * VL[1] + nd * VL[2];
+      lt = Math.max(0, lam);
+      m = 0.42 + 0.85 * lt;
+      project(nx * R_PLANET, ny * R_PLANET, nz * R_PLANET);
+      rim = Math.pow(1 - clamp(nd, 0, 1), 3) * 0.8;
+      col = rgb(mix(p.r, 120, rim), mix(p.g, 190, rim), mix(p.b, 255, rim), m * 1.25);
+      if (col !== lastC) { lastC = col; P.fillStyle = col; }
+      P.fillText(RAMP.charAt(clamp(((0.3 + 0.7 * lt) * RAMP.length) | 0, 0, RAMP.length - 1)), px, py);
+    }
+    B.font = FS + "px " + FONT; F.font = FS + "px " + FONT; B.globalAlpha = 0.8; F.globalAlpha = 0.8;
+    for (i = 0; doRing && i < ring.length; i++) {
+      p = ring[i];
+      a2 = p.a + p.w * t;
+      rx = Math.cos(a2) * p.r; rz = Math.sin(a2) * p.r;
+      wy = rz * rTs + p.h; wz = rz * rTc;
+      project(rx, wy, wz);
+      tw = 0.65 + 0.35 * Math.sin(t * 2 + p.ph);
+      col = rgb(p.cr, p.cg, p.cb, 0.8 * tw);
+      if (pd < 0) { if (col !== cb) { cb = col; B.fillStyle = col; } B.fillText(p.c, px, py); }
+      else { if (col !== cf) { cf = col; F.fillStyle = col; } F.fillText(p.c, px, py); }
+    }
+  }
+
+  // ---------- frame ----------
+  var last = 0;
+  // audio.currentTime can advance in coarse steps on phones, so keep our own clock that glides between its updates
+  var clkA = 0, clkP = 0, curT = 0;
+  function audioNow() {
+    var a = bgm.currentTime, p = performance.now() / 1000, est, d;
+    if (bgm.paused) { clkA = a; clkP = p; return a; }
+    est = clkA + (p - clkP); clkP = p; clkA = est;
+    d = a - est;
+    if (Math.abs(d) > 0.25) clkA = a; else clkA += d * 0.08;
+    return clkA;
+  }
+  function frame(ms) {
+    var t = ms / 1000;
+    curT = audioNow();
+    // the canvas redraws at ~30fps so the main thread stays free for smooth lyric motion; lyrics update on every frame
+    if (last && t - last < 0.026) {
+      if (musicOn && !bgm.paused) showLyric(curT);
+      requestAnimationFrame(frame);
+      return;
+    }
+    var dt = last ? Math.min(0.05, t - last) : 0.016;
+    last = t;
+    var i, j, p, o, a, m, ch, tw, lam, nx, ny, nz, nzr, nd, ang, cs, ss, k;
+
+    if (entering) {
+      if (introAt < 0) introAt = t;
+      var ip = Math.min(1, (t - introAt) / 2.6);
+      zin = 0.62 + 0.38 * (1 - Math.pow(1 - ip, 3));
+    }
+    if (!dragging) { yaw += (vyaw + 0.1) * dt; vyaw *= Math.pow(0.05, dt); }
+    cA = Math.cos(yaw); sA = Math.sin(yaw); cP = Math.cos(pitch); sP = Math.sin(pitch);
+
+    // background
+    cx.globalAlpha = 1;
+    cx.fillStyle = "#02030a";
+    cx.fillRect(0, 0, W, H);
+    if (nebDirty || !nebCv) {
+      nebDirty = false;
+      nebCv = document.createElement("canvas");
+      nebCv.width = Math.max(2, Math.round(W / 3)); nebCv.height = Math.max(2, Math.round(H / 3));
+      var nx2 = nebCv.getContext("2d"), q, nb, bx, by, br, gr;
+      for (q = 0; q < NEB.length; q++) {
+        nb = NEB[q]; bx = nb[0] * nebCv.width; by = nb[1] * nebCv.height; br = nb[2] * Math.max(nebCv.width, nebCv.height);
+        gr = nx2.createRadialGradient(bx, by, 0, bx, by, br);
+        gr.addColorStop(0, "rgba(" + nb[3] + "," + nb[4] + "," + nb[5] + "," + nb[6] + ")");
+        gr.addColorStop(1, "rgba(" + nb[3] + "," + nb[4] + "," + nb[5] + ",0)");
+        nx2.fillStyle = gr; nx2.fillRect(0, 0, nebCv.width, nebCv.height);
+      }
+    }
+    cx.drawImage(nebCv, 0, 0, W, H);
+
+    // planet halo (pre-rendered sprite)
+    var R = R_PLANET * S * zoom * zin;
+    if (!haloCv) {
+      haloCv = document.createElement("canvas"); haloCv.width = haloCv.height = 256;
+      var hx = haloCv.getContext("2d"), halo = hx.createRadialGradient(128, 128, 60, 128, 128, 128);
+      halo.addColorStop(0, "rgba(110,160,255,0.28)"); halo.addColorStop(1, "rgba(110,160,255,0)");
+      hx.fillStyle = halo; hx.fillRect(0, 0, 256, 256);
+    }
+    cx.drawImage(haloCv, CX - R * 1.9, CY - R * 1.9, R * 3.8, R * 3.8);
+
+    cx.textAlign = "center"; cx.textBaseline = "middle";
+    cx.font = Math.max(8, FS - 2) + "px " + FONT;
+    for (i = 0; i < bgStars.length; i++) {
+      var st = bgStars[i], par = (st.l + 1) * 0.012;
+      var sx = (((st.x - yaw * par) % 1) + 1) % 1 * W;
+      cx.globalAlpha = 0.2 + 0.5 * (0.5 + 0.5 * Math.sin(t * (1 + st.l * 0.5) + st.p));
+      cx.fillStyle = "#cfd8ff";
+      cx.fillText(st.c, sx, st.y * H);
+    }
+
+    // shooting star (screen space)
+    nextMeteor -= dt;
+    if (!meteor && nextMeteor <= 0) {
+      meteor = { x: rnd(0.2, 1) * W, y: rnd(0, 0.4) * H, vx: -rnd(500, 800), vy: rnd(250, 450), l: 1 };
+      nextMeteor = rnd(3, 8);
+    }
+    if (meteor) {
+      meteor.x += meteor.vx * dt; meteor.y += meteor.vy * dt; meteor.l -= dt * 0.9;
+      cx.font = FS + "px " + FONT;
+      for (k = 0; k < 14; k++) {
+        cx.globalAlpha = clamp(meteor.l, 0, 1) * (1 - k / 14);
+        cx.fillStyle = k === 0 ? "#ffffff" : "#9fc0ff";
+        cx.fillText(k === 0 ? "*" : (k < 5 ? "-" : "."), meteor.x - meteor.vx * 0.012 * k, meteor.y - meteor.vy * 0.012 * k);
+      }
+      if (meteor.l <= 0) meteor = null;
+    }
+
+    pn = 0;
+
+    // planet + ring live on cached layers, redrawn ~12 times a second (they move slowly); everything else is drawn every frame
+    var busy = dragging || (entering && t - introAt < 2.7) || Math.abs(zoom - lastZoom) > 0.002;
+    var gap = busy ? 0.05 : 0.1, first = layerDirty || !lyBack, needP = first || t - planetAt > gap, needR = first || t - ringAt > gap;
+    if (!first && needP && needR) { if (planetAt <= ringAt) needR = false; else needP = false; } // spread the two redraws over different frames
+    if (needP || needR) { renderStatic(t, needP, needR); lastZoom = zoom; }
+
+    // orbiting stars
+    for (i = 0; i < orbiters.length; i++) {
+      o = orbiters[i];
+      o.ph += o.w * dt;
+      for (k = 4; k >= 1; k--) {
+        orbitPos(o, o.ph - o.w * 0.09 * k);
+        project(sx3, sy3, sz3);
+        put(px, py, pd - 0.001, ".", rgb(o.col[0], o.col[1], o.col[2], 0.55), 0.55 - k * 0.11, FS);
+      }
+      orbitPos(o, o.ph);
+      project(sx3, sy3, sz3);
+      tw = 0.5 + 0.5 * Math.sin(t * 3 + o.tw);
+      ch = tw > 0.8 ? "*" : (tw > 0.4 ? "+" : ".");
+      var fsz = o.big ? FS * 1.7 : FS * 1.15;
+      put(px, py, pd + 0.002, ch, rgb(o.col[0], o.col[1], o.col[2], 0.7 + tw * 0.6), 0.6 + 0.4 * tw, fsz);
+      if (tw > 0.72) {
+        var arm = FS * (o.big ? 1.5 : 1.0) * (0.6 + tw * 0.6), cc = rgb(o.col[0], o.col[1], o.col[2], 1.1);
+        put(px - arm, py, pd + 0.001, "-", cc, 0.55, FS);
+        put(px + arm, py, pd + 0.001, "-", cc, 0.55, FS);
+        put(px, py - arm, pd + 0.001, "|", cc, 0.55, FS);
+        put(px, py + arm, pd + 0.001, "|", cc, 0.55, FS);
+      }
+    }
+
+    // asteroids
+    nextSpawn -= dt;
+    if (nextSpawn <= 0 && asts.length < 14) { spawnAsteroid(false); nextSpawn = rnd(0.4, 1.1); }
+    for (i = asts.length - 1; i >= 0; i--) {
+      var A = asts[i];
+      A.x += A.dx * A.v * dt; A.y += A.dy * A.v * dt; A.z += A.dz * A.v * dt;
+      A.ang += A.spin * dt;
+      if (A.x * A.dx + A.y * A.dy + A.z * A.dz > 0 && A.x * A.x + A.y * A.y + A.z * A.z > 17 * 17) { asts.splice(i, 1); continue; }
+      var ca = Math.cos(A.ang), sa = Math.sin(A.ang), ct = Math.cos(A.tilt), st2 = Math.sin(A.tilt);
+      for (j = 0; j < A.pts.length; j++) {
+        p = A.pts[j];
+        var lx = p.x * ca + p.z * sa, lz = -p.x * sa + p.z * ca, ly = p.y;
+        var ly2 = ly * ct - lz * st2, lz2 = ly * st2 + lz * ct;
+        var bx2 = p.nx * ca + p.nz * sa, bz2 = -p.nx * sa + p.nz * ca, by2 = p.ny * ct - bz2 * st2, bz3 = p.ny * st2 + bz2 * ct;
+        lam = bx2 * LIGHT[0] + by2 * LIGHT[1] + bz3 * LIGHT[2];
+        m = (0.5 + 0.8 * Math.max(0, lam)) * A.tint;
+        if (CAM - 0 < 0) continue;
+        project(A.x + lx, A.y + ly2, A.z + lz2);
+        if (CAM - pd < 1.5) continue;
+        put(px, py, pd, RAMP.charAt(clamp((m * 0.8 * RAMP.length) | 0, 0, RAMP.length - 1)), rgb(165, 140, 118, m), 0.95, FS);
+      }
+      for (k = 1; k <= 14; k++) {
+        project(A.x - A.dx * k * 0.17 + rnd(-0.03, 0.03), A.y - A.dy * k * 0.17 + rnd(-0.03, 0.03), A.z - A.dz * k * 0.17 + rnd(-0.03, 0.03));
+        if (CAM - pd < 1.5) continue;
+        put(px, py, pd - 0.02, k < 5 ? ":" : ".", A.hot ? rgb(255, 170 - k * 6, 90, 1) : rgb(190, 205, 235, 0.9), (1 - k / 15) * 0.8, FS);
+      }
+    }
+
+    // spaceships
+    nextShip -= dt;
+    if (nextShip <= 0 && ships.length < 6) { spawnShip(false); nextShip = rnd(1.2, 3); }
+    for (i = ships.length - 1; i >= 0; i--) {
+      var SH = ships[i];
+      SH.x += SH.dx * SH.v * dt; SH.y += SH.dy * SH.v * dt; SH.z += SH.dz * SH.v * dt;
+      SH.roll += SH.rs * dt;
+      if (SH.x * SH.dx + SH.y * SH.dy + SH.z * SH.dz > 0 && SH.x * SH.x + SH.y * SH.y + SH.z * SH.z > 16 * 16) { ships.splice(i, 1); continue; }
+      // basis: f = heading, r = side, u = up, then rolled around f
+      var fx = SH.dx, fy = SH.dy, fz = SH.dz;
+      var rx0 = -fz, ry0 = 0, rz0 = fx, rl = Math.sqrt(rx0 * rx0 + rz0 * rz0) || 1;
+      rx0 /= rl; rz0 /= rl;
+      var ux0 = fy * rz0 - fz * ry0, uy0 = fz * rx0 - fx * rz0, uz0 = fx * ry0 - fy * rx0;
+      var cr = Math.cos(SH.roll), sr = Math.sin(SH.roll);
+      var rx = rx0 * cr + ux0 * sr, ry = ry0 * cr + uy0 * sr, rz = rz0 * cr + uz0 * sr;
+      var ux = ux0 * cr - rx0 * sr, uy = uy0 * cr - ry0 * sr, uz = uz0 * cr - rz0 * sr;
+      var sc = SH.sc;
+      for (j = 0; j < shipPts.length; j++) {
+        p = shipPts[j];
+        project(SH.x + (fx * p.x + ux * p.y + rx * p.z) * sc, SH.y + (fy * p.x + uy * p.y + ry * p.z) * sc, SH.z + (fz * p.x + uz * p.y + rz * p.z) * sc);
+        if (CAM - pd < 1.5) continue;
+        if (p.k === 0) put(px, py, pd, p.t > 0.8 ? "@" : "#", rgb(205, 220, 240, 0.65 + 0.5 * p.t), 0.98, FS);
+        else if (p.k === 1) put(px, py, pd, "=", rgb(140, 165, 215, 0.7 + 0.4 * p.t), 0.95, FS);
+        else if (p.k === 2) put(px, py, pd + 0.003, "o", rgb(110, 235, 255, 1.2), 1, FS);
+        else if (p.k === 3) put(px, py, pd, "@", rgb(255, 190, 110, 1.1), 1, FS);
+        else {
+          var bl = Math.sin(t * 6 + SH.ph) > 0;
+          put(px, py, pd + 0.003, bl ? "*" : ".", p.side > 0 ? rgb(255, 70, 70, 1.2) : rgb(70, 255, 130, 1.2), bl ? 1 : 0.3, FS * 1.2);
+        }
+      }
+      // engine flame
+      for (k = 1; k <= 20; k++) {
+        var fl = 0.65 + k * 0.05 * (0.8 + 0.4 * Math.sin(t * 20 + k));
+        project(SH.x - fx * fl * sc + rnd(-0.02, 0.02), SH.y - fy * fl * sc + rnd(-0.02, 0.02), SH.z - fz * fl * sc + rnd(-0.02, 0.02));
+        if (CAM - pd < 1.5) continue;
+        put(px, py, pd - 0.02, k < 5 ? "*" : (k < 11 ? ":" : "."), rgb(255, 225 - k * 7, 140 - k * 5, 1.1), (1 - k / 22) * 0.9, FS);
+      }
+    }
+
+    // sort far -> near and draw
+    ord.length = pn;
+    for (i = 0; i < pn; i++) ord[i] = pool[i];
+    ord.sort(function (a, b) { return a.dp - b.dp; });
+    var lastF = 0, split = 0;
+    while (split < pn && ord[split].dp < 0) split++;
+    cx.globalAlpha = 1;
+    cx.drawImage(lyBack.c, 0, 0, W, H);
+    for (i = 0; i < split; i++) {
+      o = ord[i];
+      if (o.f !== lastF) { cx.font = o.f + "px " + FONT; lastF = o.f; }
+      cx.globalAlpha = clamp(o.a, 0, 1);
+      cx.fillStyle = o.col;
+      cx.fillText(o.ch, o.x, o.y);
+    }
+    cx.globalAlpha = 1;
+    cx.drawImage(lyPlanet.c, 0, 0, W, H);
+    for (i = split; i < pn; i++) {
+      o = ord[i];
+      if (o.f !== lastF) { cx.font = o.f + "px " + FONT; lastF = o.f; }
+      cx.globalAlpha = clamp(o.a, 0, 1);
+      cx.fillStyle = o.col;
+      cx.fillText(o.ch, o.x, o.y);
+    }
+    cx.globalAlpha = 1;
+    cx.drawImage(lyFront.c, 0, 0, W, H);
+
+    // sparks from the planet when the message opens
+    cx.font = FS + "px " + FONT;
+    for (i = sparks.length - 1; i >= 0; i--) {
+      var sp = sparks[i];
+      sp.x += sp.vx; sp.y += sp.vy; sp.vx *= 0.985; sp.vy *= 0.985; sp.l--;
+      if (sp.l <= 0) { sparks.splice(i, 1); continue; }
+      cx.globalAlpha = clamp(sp.l / 40, 0, 1);
+      cx.fillStyle = rgb(sp.col[0], sp.col[1], sp.col[2], 1);
+      cx.fillText(sp.c, sp.x, sp.y);
+    }
+
+    cx.globalAlpha = 1;
+    drawWave();
+    if (musicOn && !bgm.paused) showLyric(curT);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
